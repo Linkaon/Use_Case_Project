@@ -1,0 +1,145 @@
+openapi: 3.0.3
+info:
+  title: Market Orders API
+  version: 1.0.0
+  description: |
+    Service Commandes : crée et lit les commandes, orchestre catalogue, stock et paiement (saga).
+    Données : PostgreSQL, schéma `orders` (customers, orders partitionnée par mois, order_items).
+    POST /v1/orders est idempotent avec l'en-tête Idempotency-Key.
+servers:
+  - url: http://localhost:8080
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    apiKeyAuth: { type: apiKey, in: header, name: X-API-Key }
+  responses:
+    Unauthorized: { description: Jeton absent, invalide ou expiré }
+    Forbidden: { description: Rôle insuffisant }
+  schemas:
+    OrderStatus:
+      type: string
+      enum: [PENDING, PAID, PREPARING, PAYMENT_FAILED, DELIVERED, CANCELLED]
+    Channel:
+      type: string
+      description: "Canal de vente, déduit du compte appelant (shop-svc -> boutique, simulator -> simulateur, utilisateur -> back-office)"
+      enum: [boutique, simulateur, back-office, historique]
+    OrderItemInput:
+      type: object
+      required: [product_id, quantity]
+      properties:
+        product_id: { type: integer, minimum: 1 }
+        quantity: { type: integer, minimum: 1, maximum: 100 }
+    OrderCreate:
+      type: object
+      required: [customer_id, items]
+      properties:
+        customer_id: { type: integer, minimum: 1 }
+        items: { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/OrderItemInput' } }
+    OrderItem:
+      type: object
+      properties:
+        product_id: { type: integer }
+        product_name: { type: string, nullable: true, description: "lu via l'API catalogue (null si indisponible)" }
+        quantity: { type: integer }
+        unit_price_cents: { type: integer }
+    Order:
+      type: object
+      properties:
+        id: { type: integer }
+        reference: { type: string, example: MKT-000123 }
+        customer_id: { type: integer }
+        customer_name: { type: string }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        failure_reason: { type: string, nullable: true }
+        total_cents: { type: integer }
+        channel: { $ref: '#/components/schemas/Channel' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/OrderItem' } }
+    OrderPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Order' } }
+        limit: { type: integer }
+        offset: { type: integer }
+    StatusUpdate:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [PREPARING, DELIVERED] }
+    Customer:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+    CustomerInput:
+      type: object
+      required: [name, email]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 200 }
+security:
+  - bearerAuth: []
+  - apiKeyAuth: []
+paths:
+  /v1/orders:
+    get:
+      summary: Commandes récentes
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/OrderStatus' } }
+        - { name: customer_id, in: query, schema: { type: integer } }
+        - { name: channel, in: query, schema: { $ref: '#/components/schemas/Channel' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/OrderPage' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Crée une commande (transaction + saga stock/paiement)
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, maxLength: 100 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OrderCreate' } } } }
+      responses:
+        '201': { description: "Commande créée ; status final PAID, PAYMENT_FAILED ou CANCELLED", content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '200': { description: Rejeu (même Idempotency-Key) — commande existante renvoyée }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { description: Client ou produit inconnu / inactif }
+        '503': { description: Catalogue indisponible — aucune commande créée }
+  /v1/orders/{order_id}:
+    get:
+      summary: Détail d'une commande (noms de produits via le catalogue)
+      parameters: [ { name: order_id, in: path, required: true, schema: { type: integer } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Commande inconnue }
+  /v1/orders/{order_id}/status:
+    patch:
+      summary: Fait avancer une commande payée (PAID -> PREPARING -> DELIVERED)
+      parameters: [ { name: order_id, in: path, required: true, schema: { type: integer } } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/StatusUpdate' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Commande inconnue }
+        '409': { description: Transition interdite }
+  /v1/customers:
+    get:
+      summary: Clients (id et nom — l'email n'est jamais exposé)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Customer' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: "Client de la boutique : retrouvé par email ou créé (réservé au compte technique shop-svc et à admin)"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CustomerInput' } } } }
+      responses:
+        '201': { description: Client créé, content: { application/json: { schema: { $ref: '#/components/schemas/Customer' } } } }
+        '200': { description: Client existant (même email), content: { application/json: { schema: { $ref: '#/components/schemas/Customer' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { description: Nom ou email invalide }

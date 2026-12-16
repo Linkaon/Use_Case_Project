@@ -1,0 +1,7 @@
+.env
+__pycache__/
+*.pyc
+checkpoints/
+data_lake/
+backups_*/
+.pytest_cache/

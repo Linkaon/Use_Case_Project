@@ -1,0 +1,105 @@
+openapi: 3.0.3
+info:
+  title: Market Shop API
+  version: 1.0.0
+  description: |
+    Boutique en ligne publique : un visiteur consulte les produits et achète SANS compte.
+    Aucune donnée propre : le service appelle le catalogue (GraphQL) et orders-api (saga stock + paiement)
+    avec le compte technique `shop-svc`, et publie la navigation dans Kafka (clickstream-events).
+    Protection : routes publiques derrière la gateway avec limitation de débit stricte (429),
+    validation des entrées, prix toujours recalculés côté serveur, Idempotency-Key obligatoire au paiement.
+servers:
+  - url: http://localhost:8080
+components:
+  securitySchemes:
+    gatewayRateLimit:
+      type: apiKey
+      in: header
+      name: X-Forwarded-For
+      description: "Aucun jeton requis (boutique publique) ; débit limité par adresse IP à la gateway."
+  schemas:
+    Product:
+      type: object
+      properties:
+        product_id: { type: integer }
+        name: { type: string }
+        category: { type: string }
+        price_cents: { type: integer, description: Prix en centimes }
+        description: { type: string, nullable: true }
+        tags: { type: array, items: { type: string } }
+        attributes: { type: object }
+        available: { type: integer, description: Quantité en stock }
+        availability: { type: string, enum: [en_stock, bientot_epuise, rupture] }
+    CartItem:
+      type: object
+      required: [product_id, quantity]
+      properties:
+        product_id: { type: integer, minimum: 1 }
+        quantity: { type: integer, minimum: 1, maximum: 10 }
+    Checkout:
+      type: object
+      required: [customer, items]
+      properties:
+        customer:
+          type: object
+          required: [name, email]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 100 }
+            email: { type: string, format: email, maxLength: 200 }
+        items: { type: array, minItems: 1, maxItems: 20, items: { $ref: '#/components/schemas/CartItem' } }
+        session_id: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
+    CheckoutResult:
+      type: object
+      properties:
+        reference: { type: string, example: MKT-000123 }
+        status: { type: string, enum: [PAID, PAYMENT_FAILED, CANCELLED] }
+        ok: { type: boolean }
+        message: { type: string }
+        total_cents: { type: integer }
+        created_at: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/CartItem' } }
+    ShopEvent:
+      type: object
+      required: [session_id, type]
+      properties:
+        session_id: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
+        type: { type: string, enum: [page_view, product_view, add_to_cart] }
+        product_id: { type: integer, minimum: 1, nullable: true }
+security: []
+paths:
+  /v1/shop/products:
+    get:
+      summary: Produits actifs avec prix et disponibilité
+      parameters:
+        - { name: category, in: query, schema: { type: string } }
+        - { name: search, in: query, schema: { type: string, maxLength: 50 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Product' } } } } }
+        '429': { description: Trop de requêtes }
+        '503': { description: Catalogue indisponible }
+  /v1/shop/categories:
+    get:
+      summary: Catégories du catalogue
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { type: string } } } } }
+        '503': { description: Catalogue indisponible }
+  /v1/shop/events:
+    post:
+      summary: Navigation du visiteur (publiée dans Kafka clickstream-events)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ShopEvent' } } } }
+      responses:
+        '202': { description: Accepté }
+        '422': { description: Événement invalide }
+        '429': { description: Trop de requêtes }
+  /v1/shop/checkout:
+    post:
+      summary: Paie le panier (client retrouvé par email, commande -> saga stock + paiement)
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Checkout' } } } }
+      responses:
+        '201': { description: "Commande créée ; ok=false si paiement refusé (> 200 €) ou stock insuffisant", content: { application/json: { schema: { $ref: '#/components/schemas/CheckoutResult' } } } }
+        '200': { description: Rejeu (même Idempotency-Key) — même commande, aucun double paiement }
+        '422': { description: Données invalides ou produit plus disponible }
+        '429': { description: Trop de requêtes }
+        '503': { description: Service momentanément indisponible }

@@ -1,0 +1,31 @@
+# Métadonnées du catalogue de données (complétées à chaque exécution par : lignes, version Delta, date).
+owners:
+  orders: "Squad Commandes (orders-api)"
+  inventory: "Squad Logistique (inventory-api)"
+  payments: "Squad Paiement (payments-api)"
+  catalog: "Équipe Catalogue (catalog-api)"
+  data: "Squad Data Engineering"
+datasets:
+  bronze.customers:      {source: "PostgreSQL orders.customers", owner: orders, pii: "email pseudonymisé (customer_code), nom supprimé", description: "Clients, historisés à chaque extraction"}
+  bronze.orders:         {source: "PostgreSQL orders.orders (incrémental)", owner: orders, description: "Versions successives des commandes"}
+  bronze.order_items:    {source: "PostgreSQL orders.order_items (incrémental)", owner: orders, description: "Lignes de commande"}
+  bronze.payments:       {source: "PostgreSQL payments.payments (incrémental)", owner: payments, description: "Paiements"}
+  bronze.stock:          {source: "PostgreSQL inventory.stock", owner: inventory, description: "Photos du stock"}
+  bronze.warehouses:     {source: "PostgreSQL inventory.warehouses", owner: inventory, description: "Entrepôts"}
+  bronze.products:       {source: "MongoDB market.catalog", owner: catalog, description: "Fiches produits (attributes en JSON)"}
+  bronze.events:         {source: "Kafka (clickstream, orders, inventory, catalog) via Spark Structured Streaming", owner: data, description: "Flux brut des événements, ajouté toutes les 30 s"}
+  silver.customers:      {source: bronze.customers, owner: data, pii: "aucune donnée directe", description: "Clients dédoublonnés"}
+  silver.orders:         {source: bronze.orders, owner: data, description: "Dernier état de chaque commande, contrôlé"}
+  silver.order_items:    {source: bronze.order_items, owner: data, description: "Lignes valides"}
+  silver.payments:       {source: bronze.payments, owner: data, description: "Paiements valides"}
+  silver.products:       {source: bronze.products, owner: data, description: "Produits valides"}
+  silver.stock:          {source: bronze.stock, owner: data, description: "Dernier état du stock"}
+  silver.warehouses:     {source: bronze.warehouses, owner: data, description: "Entrepôts"}
+  silver.order_events:   {source: bronze.events, owner: data, description: "Événements commandes nettoyés, dédoublonnés (event_id)"}
+  silver.inventory_events: {source: bronze.events, owner: data, description: "Mouvements de stock / livraisons nettoyés"}
+  silver.click_events:   {source: bronze.events, owner: data, description: "Clics du site nettoyés"}
+  gold.daily_sales:      {source: "silver.orders + order_items + products", owner: data, description: "Ventes par jour et par produit (BI)"}
+  gold.channel_sales:    {source: "silver.orders", owner: data, description: "Commandes et CA par jour et par canal (boutique, simulateur, back-office, historique)"}
+  gold.product_sales:    {source: "silver.orders + order_items", owner: data, description: "Ventes 7 jours et rang par produit — lu par catalog-api"}
+  gold.warehouse_fill:   {source: "silver.stock + warehouses + inventory_events", owner: data, description: "Taux de remplissage des entrepôts (logistique)"}
+  gold.customer_kpis:    {source: "silver.customers + orders", owner: data, description: "Indicateurs par client pseudonymisé (marketing)"}

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Market — Boutique en ligne</title>
+  <link rel="stylesheet" href="/shop.css">
+</head>
+<body>
+  <header class="shop-header">
+    <a class="brand" href="/">Market<span>.</span></a>
+    <form id="search-form" class="search" role="search">
+      <input id="search" type="search" placeholder="Rechercher un produit…" aria-label="Rechercher" maxlength="50">
+    </form>
+    <button id="cart-button" class="cart-button" aria-label="Ouvrir le panier">
+      Panier <span id="cart-count" class="count">0</span>
+    </button>
+    <a class="login-button" href="/admin/">Connexion</a>
+  </header>
+
+  <section class="hero">
+    <div>
+      <h1>Tout pour vos journées actives</h1>
+      <p>Sport, high-tech, maison : commandez en quelques clics, sans créer de compte.</p>
+    </div>
+  </section>
+
+  <main class="shop-main">
+    <nav id="categories" class="chips" aria-label="Catégories"></nav>
+    <p id="status" class="status"></p>
+    <section id="grid" class="grid" aria-live="polite"></section>
+  </main>
+
+  <!-- Fiche produit -->
+  <dialog id="product-dialog" class="dialog">
+    <div id="product-detail"></div>
+    <form method="dialog"><button class="ghost close" aria-label="Fermer">✕</button></form>
+  </dialog>
+
+  <!-- Panier -->
+  <aside id="cart" class="cart" hidden aria-label="Panier">
+    <div class="cart-head">
+      <h2>Votre panier</h2>
+      <button id="cart-close" class="ghost" aria-label="Fermer le panier">✕</button>
+    </div>
+    <div id="cart-lines" class="cart-lines"></div>
+    <div class="cart-total"><span>Total</span><strong id="cart-total">0,00 €</strong></div>
+    <form id="checkout-form" class="checkout">
+      <h3>Vos coordonnées</h3>
+      <label>Nom <input name="name" required maxlength="100" autocomplete="name"></label>
+      <label>Email <input name="email" type="email" required maxlength="200" autocomplete="email"></label>
+      <button id="pay" type="submit">Payer</button>
+      <p class="hint">Démo : le paiement est refusé au-delà de 200 €.</p>
+    </form>
+    <div id="result" class="result" hidden></div>
+  </aside>
+  <div id="backdrop" class="backdrop" hidden></div>
+
+  <footer class="shop-footer">
+    Market — projet pédagogique. Chaque achat alimente en direct le back-office (KPI, stock, alertes).
+  </footer>
+
+  <script src="/shop.js"></script>
+</body>
+</html>

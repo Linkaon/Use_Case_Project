@@ -1,0 +1,77 @@
+openapi: 3.0.3
+info:
+  title: Market Payments API
+  version: 1.0.0
+  description: |
+    Service Paiement. Règle de l'exemple : tout paiement au-dessus de 200 € (20 000 centimes) est refusé.
+    POST /v1/payments est idempotent : l'en-tête Idempotency-Key est obligatoire.
+    Un refus métier renvoie 201 avec status=FAILED (ce n'est pas une panne technique).
+servers:
+  - url: http://localhost:8080
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    apiKeyAuth: { type: apiKey, in: header, name: X-API-Key }
+  responses:
+    Unauthorized: { description: Jeton absent, invalide ou expiré }
+    Forbidden: { description: Rôle insuffisant }
+  schemas:
+    PaymentRequest:
+      type: object
+      required: [order_id, amount_cents]
+      properties:
+        order_id: { type: integer, minimum: 1 }
+        amount_cents: { type: integer, minimum: 1 }
+    Payment:
+      type: object
+      properties:
+        id: { type: integer }
+        order_id: { type: integer }
+        amount_cents: { type: integer }
+        status: { type: string, enum: [SUCCEEDED, FAILED] }
+        reason: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    Chaos:
+      type: object
+      description: Injection de pannes pour la démo du circuit breaker
+      properties:
+        latency_ms: { type: integer, minimum: 0, maximum: 30000 }
+        error_rate: { type: number, minimum: 0, maximum: 1 }
+security:
+  - bearerAuth: []
+  - apiKeyAuth: []
+paths:
+  /v1/payments:
+    post:
+      summary: Encaisse une commande (idempotent)
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, maxLength: 100 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentRequest' } } } }
+      responses:
+        '201': { description: Paiement traité (SUCCEEDED ou FAILED), content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }
+        '200': { description: Rejeu d'une requête déjà traitée — même résultat }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Une autre clé a déjà servi pour cette commande }
+        '503': { description: Panne simulée (mode chaos) }
+  /v1/payments/{order_id}:
+    get:
+      summary: Paiement d'une commande
+      parameters: [ { name: order_id, in: path, required: true, schema: { type: integer } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Aucun paiement pour cette commande }
+  /v1/payments/chaos:
+    get:
+      summary: Lit le mode chaos (admin)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Chaos' } } } }
+    put:
+      summary: Active une panne simulée (admin) — pour montrer le circuit breaker
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Chaos' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Chaos' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }

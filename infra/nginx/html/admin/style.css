@@ -1,0 +1,50 @@
+:root { --bg:#f4f6f9; --card:#fff; --ink:#1d2433; --muted:#6b7280; --line:#e5e7eb; --brand:#2563eb;
+        --ok:#15803d; --warn:#b45309; --crit:#b91c1c; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+h1,h3 { margin:0 0 .6rem; } h3 { font-size:1rem; }
+.muted { color:var(--muted); } .small { font-size:.85rem; } .error { color:var(--crit); min-height:1em; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:1rem; margin-bottom:1rem; }
+.login { display:grid; place-items:center; height:100vh; }
+.login form { width:340px; display:flex; flex-direction:column; gap:.6rem; }
+label { display:flex; flex-direction:column; gap:.25rem; font-size:.9rem; }
+input, select, textarea { padding:.5rem; border:1px solid var(--line); border-radius:6px; font:inherit; }
+button { background:var(--brand); color:#fff; border:0; border-radius:6px; padding:.5rem .9rem; cursor:pointer; font:inherit; }
+button.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); }
+.topbar { display:flex; align-items:center; gap:1rem; padding:.6rem 1rem; background:#111827; color:#fff; }
+.topbar nav { display:flex; gap:.3rem; flex:1; }
+.topbar nav button { background:transparent; color:#cbd5e1; }
+.topbar nav button.active { background:#1f2937; color:#fff; }
+.topbar .ghost { color:#fff; border-color:#374151; }
+main { display:grid; grid-template-columns: 1fr 340px; gap:1rem; padding:1rem; }
+.kpis { display:grid; grid-template-columns: repeat(5, 1fr); gap:1rem; margin-bottom:1rem; }
+.kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:1rem; }
+.kpi .label { color:var(--muted); font-size:.85rem; } .kpi .value { font-size:1.6rem; font-weight:600; margin-top:.3rem; }
+.grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:1rem; }
+.row { display:flex; gap:.6rem; align-items:center; margin-bottom:.6rem; } .row h3 { flex:1; margin:0; }
+table { width:100%; border-collapse:collapse; font-size:.9rem; }
+th, td { text-align:left; padding:.4rem .5rem; border-bottom:1px solid var(--line); }
+th { color:var(--muted); font-weight:500; }
+tr.clickable { cursor:pointer; } tr.clickable:hover { background:#f9fafb; }
+.badge { padding:.1rem .5rem; border-radius:999px; font-size:.78rem; font-weight:600; background:#e5e7eb; }
+.badge.PAID,.badge.OK,.badge.normal,.badge.fermé,.badge.active { background:#dcfce7; color:var(--ok); }
+.badge.PREPARING { background:#dbeafe; color:#1d4ed8; } .badge.DELIVERED { background:#ede9fe; color:#6d28d9; }
+.badge.PAYMENT_FAILED,.badge.CANCELLED,.badge.dégradé,.badge.saturation_proche,.badge.ouvert,.badge.critical,.badge.inactive { background:#fee2e2; color:var(--crit); }
+.badge.warning,.badge.semi-ouvert { background:#fef3c7; color:var(--warn); }
+.chart { display:flex; align-items:flex-end; gap:4px; height:180px; padding-top:1rem; }
+.bar { flex:1; background:var(--brand); border-radius:4px 4px 0 0; position:relative; min-height:2px; }
+.bar span { position:absolute; bottom:-1.3rem; left:50%; transform:translateX(-50%); font-size:.7rem; color:var(--muted); }
+.bar b { position:absolute; top:-1.2rem; left:50%; transform:translateX(-50%); font-size:.7rem; }
+.warehouses { display:grid; grid-template-columns: repeat(3, 1fr); gap:1rem; }
+.gauge { height:14px; background:#e5e7eb; border-radius:999px; overflow:hidden; margin:.4rem 0; }
+.gauge div { height:100%; background:var(--ok); } .gauge div.hot { background:var(--crit); }
+.alerts ul { list-style:none; padding:0; margin:0; max-height:75vh; overflow:auto; }
+.alerts li { border-left:4px solid var(--muted); padding:.4rem .6rem; margin-bottom:.5rem; background:#f9fafb; font-size:.85rem; }
+.alerts li.critical { border-color:var(--crit); } .alerts li.warning { border-color:var(--warn); } .alerts li.info { border-color:var(--brand); }
+.alerts li.new { animation: flash 1.5s; } @keyframes flash { from { background:#fef9c3; } to { background:#f9fafb; } }
+.dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#9ca3af; } .dot.on { background:#22c55e; }
+pre { background:#f3f4f6; padding:.5rem; border-radius:6px; overflow:auto; font-size:.8rem; }
+.badge.ch-boutique { background:#fce7f3; color:#be185d; }
+.topbar a.shoplink { color:#cbd5e1; text-decoration:none; font-size:.9rem; }
+.login a { color:var(--brand); }

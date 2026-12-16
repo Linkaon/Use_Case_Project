@@ -1,0 +1,48 @@
+groups:
+  - name: market-platform
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 10s
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }} ne répond plus" }
+
+      - alert: HighErrorRate
+        expr: |
+          sum by (service) (rate(http_requests_total{status=~"5.."}[1m]))
+            / sum by (service) (rate(http_requests_total[1m])) > 0.05
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.service }} : plus de 5 % d'erreurs 5xx" }
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket[1m]))) > 1
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.service }} : p95 > 1 s" }
+
+      - alert: CircuitBreakerOpen
+        expr: max by (job, name) (circuit_breaker_state) == 1
+        for: 0s
+        labels: { severity: warning }
+        annotations: { summary: "Circuit {{ $labels.name }} ouvert dans {{ $labels.job }}" }
+
+      - alert: KafkaConsumerLagHigh
+        expr: max(spark_streaming_offsets_behind_latest) > 1000
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "Lag Kafka > 1000 messages pour le streaming Spark" }
+
+      - alert: StreamingStalled
+        expr: time() - max(spark_streaming_last_progress_timestamp) > 60
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: "Le streaming Spark ne progresse plus depuis 60 s" }
+
+      - alert: PaymentsP99High
+        expr: |
+          histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service="payments-api"}[1m]))) > 2
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "Paiement : latence p99 > 2 s" }

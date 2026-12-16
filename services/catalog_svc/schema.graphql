@@ -1,0 +1,112 @@
+# =====================================================================
+#  Market — contrat GraphQL du service Catalogue (écrit AVANT le code).
+#  Endpoint : POST /v1/graphql (versionné). Même JWT que les API REST.
+#
+#  Sécurité : chaque champ racine porte la directive @auth. Le contrôle est
+#  fait sur CHAQUE requête/mutation, pas seulement à l'entrée.
+#  Erreurs renvoyées dans errors[].extensions.code :
+#    UNAUTHENTICATED  -> jeton absent, invalide ou expiré (équivalent 401)
+#    FORBIDDEN        -> rôle insuffisant (équivalent 403)
+#    NOT_FOUND        -> produit inconnu
+#    BAD_USER_INPUT   -> données invalides
+# =====================================================================
+
+"Rôles applicatifs (RBAC)."
+enum Role { admin catalog_manager analyst logistics service_account }
+
+"Restreint un champ aux rôles listés."
+directive @auth(requires: [Role!]!) on FIELD_DEFINITION
+
+"Objet JSON libre (caractéristiques propres à chaque produit)."
+scalar JSON
+
+enum ProductStatus { active inactive }
+
+type Product {
+  "Identifiant MongoDB"
+  id: ID!
+  "Clé partagée avec PostgreSQL (order_items, stock). Vérifiée par le code, pas par une FK."
+  productId: Int!
+  name: String!
+  category: String!
+  "Prix en centimes"
+  priceCents: Int!
+  status: ProductStatus!
+  tags: [String!]!
+  description: String
+  "Caractéristiques variables : autonomie_h pour un casque, pointure pour des chaussures..."
+  attributes: JSON
+  indexedAt: String
+  "Stock lu via l'API du service Stock (seulement si le champ est demandé)."
+  stock: StockInfo
+  "Ventes 7 jours, lues dans la zone Gold du data lake (Delta Lake sur RustFS)."
+  salesStats: SalesStats
+}
+
+type StockInfo {
+  quantity: Int!
+  warehouseId: Int!
+  lowStock: Boolean!
+}
+
+type SalesStats {
+  unitsSold7d: Int!
+  revenueCents7d: Int!
+  rank: Int!
+  updatedAt: String
+}
+
+type ProductSales {
+  productId: Int!
+  name: String
+  category: String
+  unitsSold7d: Int!
+  revenueCents7d: Int!
+  rank: Int!
+}
+
+input ProductInput {
+  name: String!
+  category: String!
+  priceCents: Int!
+  tags: [String!]
+  description: String
+  attributes: JSON
+  "Entrepôt où créer la ligne de stock (quantité 0)."
+  warehouseId: Int = 1
+}
+
+input ProductUpdateInput {
+  name: String
+  category: String
+  priceCents: Int
+  tags: [String!]
+  description: String
+  attributes: JSON
+  status: ProductStatus
+}
+
+type Query {
+  products(category: String, status: ProductStatus, search: String, limit: Int = 50, offset: Int = 0): [Product!]!
+    @auth(requires: [admin, catalog_manager, analyst, logistics, service_account])
+  product(productId: Int!): Product
+    @auth(requires: [admin, catalog_manager, analyst, logistics, service_account])
+  productsByIds(ids: [Int!]!): [Product!]!
+    @auth(requires: [admin, catalog_manager, analyst, logistics, service_account])
+  categories: [String!]!
+    @auth(requires: [admin, catalog_manager, analyst, logistics, service_account])
+  "Meilleures ventes 7 jours (zone Gold)."
+  topProducts(limit: Int = 5): [ProductSales!]!
+    @auth(requires: [admin, catalog_manager, analyst, logistics])
+}
+
+type Mutation {
+  "Crée un produit et sa ligne de stock (appel POST /v1/stock du service Stock)."
+  createProduct(input: ProductInput!): Product!
+    @auth(requires: [admin, catalog_manager])
+  updateProduct(productId: Int!, input: ProductUpdateInput!): Product!
+    @auth(requires: [admin, catalog_manager])
+  "Archivage logique (status = inactive) : l'historique des commandes reste cohérent."
+  archiveProduct(productId: Int!): Product!
+    @auth(requires: [admin, catalog_manager])
+}

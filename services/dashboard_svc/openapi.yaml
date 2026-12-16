@@ -1,0 +1,106 @@
+openapi: 3.0.3
+info:
+  title: Market Dashboard API
+  version: 1.0.0
+  description: |
+    API de l'écran (back-office). Agrège les résultats du streaming Spark (schéma PostgreSQL `analytics`),
+    les API Stock et Catalogue (avec le jeton de l'utilisateur) et Prometheus (observabilité).
+    Les alertes temps réel arrivent du topic Kafka `alerts` et sont poussées à l'écran en SSE.
+servers:
+  - url: http://localhost:8080
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  responses:
+    Unauthorized: { description: Jeton absent, invalide ou expiré }
+    Forbidden: { description: Rôle insuffisant }
+  schemas:
+    Alert:
+      type: object
+      properties:
+        alert_id: { type: string }
+        type: { type: string, enum: [low_stock, out_of_stock, payment_failed, order_spike, abandoned_cart, warehouse_saturation] }
+        severity: { type: string, enum: [info, warning, critical] }
+        entity: { type: string }
+        message: { type: string }
+        value: { type: number, nullable: true }
+        event_time: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    Summary:
+      type: object
+      properties:
+        kpis:
+          type: object
+          properties:
+            orders_today: { type: integer }
+            revenue_today_cents: { type: integer }
+            average_basket_cents: { type: integer }
+            failed_payments_today: { type: integer }
+            stockout_rate: { type: number }
+            freshness_seconds: { type: number, nullable: true }
+        hourly: { type: array, items: { type: object, properties: { hour: { type: string }, orders: { type: integer }, revenue_cents: { type: integer } } } }
+        low_stock: { type: array, items: { type: object } }
+        alerts: { type: array, items: { $ref: '#/components/schemas/Alert' } }
+    Logistics:
+      type: object
+      properties:
+        warehouses: { type: array, items: { type: object } }
+    Observability:
+      type: object
+      properties:
+        services: { type: array, items: { type: object } }
+        firing_alerts: { type: array, items: { type: object } }
+        circuit_breakers: { type: array, items: { type: object } }
+    ClickEvent:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [page_view, click] }
+        page: { type: string }
+        product_id: { type: integer }
+security:
+  - bearerAuth: []
+paths:
+  /v1/dashboard/summary:
+    get:
+      summary: Onglet Vue d'ensemble (KPI du jour, commandes par heure, ruptures, alertes)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Summary' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/dashboard/logistics:
+    get:
+      summary: Onglet Logistique (remplissage des entrepôts, calcul streaming + base)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Logistics' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/dashboard/observability:
+    get:
+      summary: Onglet Observabilité (lu dans Prometheus) — admin
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Observability' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/alerts:
+    get:
+      summary: Dernières alertes
+      parameters: [ { name: limit, in: query, schema: { type: integer, default: 50 } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Alert' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/alerts/stream:
+    get:
+      summary: Flux temps réel des alertes (Server-Sent Events, depuis le topic Kafka `alerts`)
+      responses:
+        '200': { description: text/event-stream }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/events:
+    post:
+      summary: Événement de navigation du back-office envoyé dans Kafka (topic clickstream-events)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ClickEvent' } } } }
+      responses:
+        '202': { description: Accepté }
+        '401': { $ref: '#/components/responses/Unauthorized' }

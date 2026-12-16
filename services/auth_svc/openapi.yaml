@@ -1,0 +1,149 @@
+openapi: 3.0.3
+info:
+  title: Market Auth API
+  version: 1.0.0
+  description: |
+    Authentification (JWT) et gestion des utilisateurs/rôles (RBAC).
+    Le JWT contient `sub`, `roles`, `exp` ; il est valable 15 minutes.
+servers:
+  - url: http://localhost:8080
+    description: via l'API gateway
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    apiKeyAuth: { type: apiKey, in: header, name: X-API-Key }
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Rôle insuffisant
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      properties: { detail: { type: string } }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, example: admin@market.local }
+        password: { type: string, format: password }
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties: { refresh_token: { type: string } }
+    TokenPair:
+      type: object
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        token_type: { type: string, example: bearer }
+        expires_in: { type: integer, example: 900 }
+        roles: { type: array, items: { type: string } }
+    Me:
+      type: object
+      properties:
+        sub: { type: string }
+        roles: { type: array, items: { type: string } }
+        kind: { type: string, enum: [user, service] }
+    UserCreate:
+      type: object
+      required: [email, password, roles]
+      properties:
+        email: { type: string }
+        password: { type: string, minLength: 8 }
+        roles: { type: array, items: { type: string } }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        is_active: { type: boolean }
+        roles: { type: array, items: { type: string } }
+    RoleCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, pattern: '^[a-z_]{3,40}$' }
+        description: { type: string }
+    Role:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string, nullable: true }
+paths:
+  /v1/auth/login:
+    post:
+      summary: Connexion (identifiant + mot de passe) -> JWT 15 min + refresh token
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/auth/refresh:
+    post:
+      summary: Renouvelle le jeton d'accès
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RefreshRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/auth/verify:
+    get:
+      summary: Vérification utilisée par la gateway (auth_request) — 200 ou 401
+      security: [ { bearerAuth: [] }, { apiKeyAuth: [] } ]
+      responses:
+        '200': { description: Jeton valide (en-têtes X-Auth-Sub et X-Auth-Roles) }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/auth/me:
+    get:
+      summary: Identité de l'appelant
+      security: [ { bearerAuth: [] }, { apiKeyAuth: [] } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/admin/users:
+    get:
+      summary: Liste des utilisateurs (admin)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/User' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Crée un utilisateur et lui attribue des rôles (admin)
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UserCreate' } } }
+      responses:
+        '201': { description: Créé, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Email déjà utilisé }
+        '422': { description: Rôle inconnu ou données invalides }
+  /v1/admin/roles:
+    get:
+      summary: Liste des rôles (admin)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Role' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Crée un rôle applicatif (admin)
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RoleCreate' } } }
+      responses:
+        '201': { description: Créé, content: { application/json: { schema: { $ref: '#/components/schemas/Role' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Rôle déjà existant }
